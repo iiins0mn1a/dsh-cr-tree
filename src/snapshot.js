@@ -115,7 +115,10 @@ export function createGitSnapshot({ binary, gitDir, workTree, extraExcludes = []
     } catch {
       return false
     }
-    if (Date.now() - info.mtimeMs < ageMs) return false
+    // A forced clear (ageMs <= 0) must not depend on the filesystem clock:
+    // Windows can report an mtime a fraction of a millisecond ahead of
+    // Date.now(), which made `Date.now() - mtimeMs < 0` skip the unlink.
+    if (ageMs > 0 && Date.now() - info.mtimeMs < ageMs) return false
     try {
       await unlink(lock)
       return true

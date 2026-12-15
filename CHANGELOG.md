@@ -27,6 +27,14 @@ DSH bundle; versions follow SemVer.
 - A stalled model stream rejecting after the timeout no longer risks an
   unhandled rejection.
 - `composeDiffBundle()` no longer double-counts omitted files after truncation.
+- A forced stale-lock clear (`ageMs: 0`) no longer skips the unlink when the
+  filesystem reports a lock mtime slightly ahead of `Date.now()`, which made
+  aborted captures leave `index.lock` behind on Windows.
+- The nested-git-root warning now joins repository names with the localized
+  list separator instead of the literal word `separator`, separates the
+  explanation with proper punctuation, and includes guidance to open the
+  workspace at the repository root. The changed-files list uses the same
+  separator fix.
 - When the data root is inside the workspace, captures exclude the session's
   `tree.json` and `contexts/` in addition to `shadow.git`.
 

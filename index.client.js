@@ -332,7 +332,7 @@ window.__ModuleLoader__.load({
         (trial.changedFiles ?? []).length === 0
           ? null
           : h('div', { className: 'cr-trial-reason' },
-            t(L, 'Changed files: {files}', { files: trial.changedFiles.join(t(L, 'separator')) })),
+            t(L, 'Changed files: {files}', { files: trial.changedFiles.join(t(L, ', ')) })),
         error === null
           ? null
           : h('div', { className: 'cr-par-err' }, [
@@ -573,6 +573,7 @@ window.__ModuleLoader__.load({
       const hardBlocked = hardViaFork !== true && verdict.hard === false
       const distilledBlocked = verdict.distilled === false
       const isRoot = node.parent_id === null
+      const submoduleWarning = submoduleWarningText(t, L, node.submodules)
 
       const runBranchRestore = async () => {
         if (branchBusy) return
@@ -654,11 +655,9 @@ window.__ModuleLoader__.load({
         // Nested git roots are recorded as a gitlink only: their working trees
         // do not roll back with this node, and staying silent about that is how
         // one ends up believing the submodule code was restored.
-        Array.isArray(node.submodules) && node.submodules.length > 0
-          ? h('div', { className: 'cr-warn' },
-            t(L, '⚠ {n} submodules outside the snapshot: {paths}', { n: node.submodules.length, paths: node.submodules.map(item => item.path).join(t(L, 'separator')) })
-            + t(L, 'internal changes are not rolled back with this node'))
-          : null,
+        submoduleWarning === null
+          ? null
+          : h('div', { className: 'cr-warn' }, submoduleWarning),
 
         node.trigger === 'parallel_trial' && node.trial !== undefined && node.trial !== null
           ? h(TrialBlock, { node, onAdopt: onAdoptTrial })
@@ -1696,6 +1695,28 @@ window.__ModuleLoader__.load({
       if (verdict !== undefined && verdict.fs_only === false) return null
       return newest
     }
+
+    /**
+     * The nested-git-root warning for one node, or `null` when there is no
+     * nested root. Kept pure and translated through the passed `t` so the
+     * shipped wording (separator punctuation and repository-root tip) is
+     * testable without React.
+     * @param {(lang: any, key: string, vars?: Record<string, unknown>) => string} t
+     * @param {any} lang
+     * @param {unknown} submodules
+     * @returns {string | null}
+     */
+    function submoduleWarningText(t, lang, submodules) {
+      if (!Array.isArray(submodules) || submodules.length === 0) return null
+      const paths = submodules
+        .map(item => (item !== null && typeof item === 'object' && typeof item.path === 'string' ? item.path : ''))
+        .filter(path => path.length > 0)
+      if (paths.length === 0) return null
+      return t(lang, '⚠ {n} submodules outside the snapshot: {paths}', {
+        n: paths.length,
+        paths: paths.join(t(lang, ', ')),
+      }) + t(lang, ' — internal changes are not rolled back with this node. Tip: open the workspace directly at the repository root to track and roll back its files.')
+    }
     // #endregion pure-predicates
 
     /**
@@ -1949,6 +1970,7 @@ window.__ModuleLoader__.load({
     const ZH = {
       '↻ Redo': '↻ 重做',
       'English': 'English',
+      ', ': '、',
       'Rolls the workspace back; exports the context as a read-only file.': '仅回滚工作区；把该检查点的上下文导出为只读文件。',
       'The root checkpoint cannot be deleted — delete this session tree in Config → Storage': '根检查点不可删除 —— 请在「设置 → 存储」中删除本会话的检查点树',
       'Delete this checkpoint tree (workspace and chat are untouched)': '删除本会话的检查点树（工作区与聊天不受影响）',
@@ -2067,6 +2089,8 @@ window.__ModuleLoader__.load({
       'Unsaved': '未保存',
       'new conversation': '新对话',
       'submodules outside the snapshot': '子模块未纳入快照',
+      '⚠ {n} submodules outside the snapshot: {paths}': '⚠ {n} 个子模块未纳入快照：{paths}',
+      ' — internal changes are not rolled back with this node. Tip: open the workspace directly at the repository root to track and roll back its files.': '；其内部改动不会随本节点回滚。建议直接在目标 Git 仓库根目录打开工作区，以便正常快照与回滚。',
       'drag · wheel · ctrl+wheel': '拖拽 · 滚轮 · Ctrl+滚轮',
       'Diff': '差异',
       'Compare current': '对比当前',
@@ -2857,7 +2881,7 @@ window.__ModuleLoader__.load({
           : h('div', { className: 'cr-trial-quote cr-par-scroll' }, h('div', null, reply)),
         (trial.changedFiles ?? []).length === 0
           ? null
-          : h('div', { className: 'cr-trial-reason' }, t(L, 'Changed files: {files}', { files: trial.changedFiles.join(t(L, 'separator')) })),
+          : h('div', { className: 'cr-trial-reason' }, t(L, 'Changed files: {files}', { files: trial.changedFiles.join(t(L, ', ')) })),
         h('div', { className: 'cr-par-card-actions' },
           h('button', {
             className: 'cr-cta cr-cta-primary',

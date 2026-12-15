@@ -198,6 +198,20 @@ test('a lock younger than the grace window is left alone', async () => {
   await fixture.backend.clearStaleLock({ ageMs: 0 })
 })
 
+test('a forced clear removes a lock even when its timestamp is in the future', async () => {
+  const fixture = await setup('future-lock')
+  const lock = join(fixture.gitDir, 'index.lock')
+  await mkdir(fixture.gitDir, { recursive: true })
+  await writeFile(lock, '', 'utf8')
+  const future = new Date(Date.now() + 60_000)
+  await utimes(lock, future, future)
+
+  assert.equal(await fixture.backend.clearStaleLock({ ageMs: 60_000 }), false, 'a future-dated lock is not stale')
+  assert.equal(await exists(lock), true)
+  assert.equal(await fixture.backend.clearStaleLock({ ageMs: 0 }), true, 'a forced clear ignores the clock skew')
+  assert.equal(await exists(lock), false)
+})
+
 test('an aborted capture clears its own lock and leaves no half-written node', async () => {
   const fixture = await setup('abort')
   const { engine, backend } = fixture
