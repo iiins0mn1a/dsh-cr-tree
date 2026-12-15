@@ -2,24 +2,45 @@
 
 **English | [简体中文](README.zh-CN.md)**
 
-A **checkpoint tree** for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-sessions: every checkpoint pairs a **workspace file snapshot** with a **conversation
-context snapshot**, and you can return to either half — or both — at any time.
+A branching **checkpoint tree** for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
+sessions. Each checkpoint pairs a **workspace file snapshot** with a **conversation
+context snapshot**, letting you roll back files, context, or both in one step.
 
-- Version: `1.7.0`
-- Host: DSH Web and Desktop
-- UI: right-sidebar panel, a session-header entry, and a Redo action under the
-  newest assistant message
-- Dependency: a system `git` executable (snapshots use a private shadow
-  repository; **your project's `.git` is never touched**)
+- **Version:** `1.7.0`
+- **Host:** DSH Web and Desktop
+- **UI:** Right-sidebar tree panel, session-header button, Redo under the newest assistant message, and composer controls for parallel trials
+- **Dependency:** System `git` (snapshots live in a private shadow repo — **your project's `.git` is never touched**)
 
 ---
 
 ## Why
 
-A chat transcript tells you what was said, not what the files looked like. A file
-snapshot tells you what was on disk, not which conversation produced it. `cr-tree`
-records both in the same node, so a restore is one action instead of two guesses.
+Working with a coding agent is rarely linear. Halfway through a refactor, an agent
+takes a wrong turn: five turns and a dozen edited files later, you want to back up
+and try another angle.
+
+Plain Git only solves half of that problem:
+
+- `git checkout` reverts your files, but the model's context is still full of the
+  dead-end attempt and keeps pulling it back toward the same bad assumptions.
+- Rewinding chat or starting a new session leaves your working tree out of sync,
+  while committing throwaway checkpoints pollutes your real `.git` history.
+- Often a failed branch isn't a total waste — you uncovered a real constraint (an
+  incompatible API, a failing dependency), and a blind reset makes the model hit
+  the exact same wall again.
+
+`dsh-cr-tree` tracks **workspace files and conversation context together** as a
+branching tree, backed by a private shadow Git repository that never touches your
+project's `.git`:
+
+- **Roll back in sync** — restore files, context, or both in one action, even
+  across conversation compactions via lossless session forking.
+- **Keep the lesson, drop the noise** — `distilled` restore rewinds the dead-end
+  branch while carrying forward a concise hindsight note so the next attempt starts
+  smarter.
+- **Branch and compare in parallel** — run 2–4 isolated trials from the same
+  checkpoint, let an independent model review the diffs, and adopt the winner
+  cleanly.
 
 ---
 
@@ -30,155 +51,144 @@ records both in the same node, so a restore is one action instead of two guesses
 npm pack            # produces dsh-cr-tree-<version>.tgz
 dsh plugin --profile web add ./dsh-cr-tree-1.7.0.tgz
 
-# or from this directory (development link)
+# or link directly from this directory (for development)
 dsh plugin --profile web add .
 
-# Desktop: install through the Plugins page (Add plugin) or the Desktop-bundled
-# CLI. The standalone npm CLI rejects `--profile desktop` (reserved for Desktop).
+# Desktop: install via the Plugins page (Add plugin) or the Desktop-bundled CLI.
+# The standalone npm CLI rejects `--profile desktop` (reserved for Desktop).
 ```
 
-Restart DSH after installing. The plugin is a bundle: it registers a
-`/cr` command, a right-sidebar tab type, and the client slots listed below.
+Restart DSH after installing. The bundle registers the `/cr` command, a
+right-sidebar tab type, and the client slots below.
 
-### Slots used
+### Client slots
 
 | Slot | Purpose |
 | --- | --- |
-| `sidebar.right.pane.tab` | the checkpoint panel |
-| `sidebar.right.pane.tab.title` | live-localized tab title |
-| `conversation.session.header.actions` | header button (also listens for "open") |
-| `conversation.chat.assistant-actions` | Redo entry under the newest answer |
-| `conversation.input.left` | parallel-trial master switch |
-| `conversation.input.right` | send the draft as N parallel trials |
-| `conversation.input.dock` | run progress, comparison panel, adopt |
+| `sidebar.right.pane.tab` | Checkpoint tree panel |
+| `sidebar.right.pane.tab.title` | Live-localized tab title |
+| `conversation.session.header.actions` | Header button (also listens for `open` events) |
+| `conversation.chat.assistant-actions` | Redo action under the newest assistant message |
+| `conversation.input.left` | Parallel-trial toggle |
+| `conversation.input.right` | Send the current draft as N parallel trials |
+| `conversation.input.dock` | Live trial progress, comparison view, and adopt |
 
 ---
 
-## Getting started
+## Quick start
 
 ```
-/cr init          # create the tree for this session (explicit, nothing recorded before this)
-/cr save          # checkpoint now
-/cr status        # HEAD, baseline, node counts, git binary
-/cr log 10        # newest checkpoints
-/cr restore n_… hard      # files + context
-/cr restore n_… fs_only   # files only
-/cr restore n_… distilled <note>   # files + a distilled hindsight note
-/cr redo [steering]        # re-run the last turn with an optional new constraint
+/cr init                          # initialize the tree for this session (opt-in)
+/cr save [label]                  # take a checkpoint now
+/cr status                        # show HEAD, baseline, node counts, and git binary
+/cr log 10                        # list recent checkpoints
+/cr restore n_… hard              # restore files + conversation context
+/cr restore n_… fs_only           # restore files only (keep current conversation)
+/cr restore n_… distilled [note]  # restore files + rewind context with hindsight
+/cr redo [steering]               # re-run the last turn with an optional constraint
 ```
 
-Full command list: `/cr` with no arguments prints the built-in usage.
+Run `/cr` with no arguments to print the full command list.
 
 ---
 
 ## Features
 
-### Explicit checkpoints
+### Explicit checkpoints & shadow Git isolation
 
-Nothing is recorded until you run `/cr init`. After that, checkpoints come from
-three places: manual `save`, a fixed 30-minute interval timer (configurable), and a
-pre-turn snapshot taken when a new turn starts. Pre-turn snapshots are temporary
-and pruned; `pin` promotes one into a real checkpoint.
+Nothing is recorded until you run `/cr init`. After initialization, checkpoints
+come from three sources: manual `/cr save`, a configurable 30-minute interval
+timer, and automatic pre-turn snapshots taken before each new turn. Pre-turn
+snapshots are temporary and pruned automatically; use `pin` to promote one into a
+permanent checkpoint.
 
-### Shadow Git isolation
-
-Snapshots are taken with a **private repository** under the plugin's data
+All file snapshots are stored in a **private repository** inside the plugin's data
 directory (`git --git-dir=<data>/sessions/<session>/shadow.git --work-tree=…`).
-Your project's `.git`, its index, and its refs are never read for the snapshot
-and never written. A snapshot is a tree hash plus pinned commit objects. Normal
-captures use the shadow repository's index under the per-session lock (stale
-locks are cleared first); parallel trials use a private `GIT_INDEX_FILE` per
-trial so they never fight a capture.
+Your project's `.git`, index, and refs are never read or modified. Each snapshot
+stores a tree hash with pinned commit objects; normal captures run under a
+per-session lock (clearing stale `index.lock` files first), while parallel trials
+each use a dedicated `GIT_INDEX_FILE` so they never contend with normal captures.
 
 ### Three restore modes
 
-| Mode | Files | Conversation |
+| Mode | Workspace files | Conversation context |
 | --- | --- | --- |
-| `hard` | restored | earlier context is replaced, so the model sees the old state again |
-| `fs_only` | restored | kept; a note points the model at an exported context file |
-| `distilled` | restored | kept, plus a short hindsight note injected into the next step |
+| `hard` | Restored | Rolled back to the checkpoint so the model sees the earlier state |
+| `fs_only` | Restored | Kept as-is; an inbox note points the model to an exported Markdown copy of the checkpoint's conversation |
+| `distilled` | Restored | Rolled back to the checkpoint (or fork point) and replaced with a concise hindsight note summarizing lessons from the abandoned attempt |
 
-`hard`, `distilled`, and redo write a **v4-legal** `user/message` with a
-`surfaceOp` (see [DSH v4 log compliance](#dsh-v4-log-compliance)); `/cr save`
-only writes checkpoint data, and `fs_only` leaves the session log untouched (it
-exports the context to a file and queues an inbox note).
+`hard`, `distilled`, and `redo` write **v4-legal** `user/message` events with a
+`surfaceOp` (see [DSH v4 log compliance](#dsh-v4-log-compliance)). `/cr save` only
+writes checkpoint metadata, and `fs_only` leaves the session log untouched.
 
-### Restoring across a compaction
+### Lossless restore across compaction
 
-DSH compacts long conversations by replacing a surface range with one summary
-`user/message` (`compaction/start` → `compaction/summary` → replacement →
-`compaction/end`). The log stays append-only, but a checkpoint whose
-`context_seq` fell inside that range is no longer on the live surface — an
-in-place `surfaceOp: replace` can no longer name it.
+When DSH compacts a long conversation, it replaces an older surface span with a
+single summary message (`compaction/start` → `compaction/summary` → replacement →
+`compaction/end`). Although the underlying log remains append-only, any checkpoint
+whose `context_seq` fell inside the compacted span is no longer on the live
+surface, so an in-place `surfaceOp: replace` cannot target it.
 
-Such a checkpoint still restores **losslessly**. When the host exposes
-`uiWorkspace.forkSession` / `openSession` (DSH 0.3.0+), the Hard card is enabled
-with the hint “Restored from before a compaction — opens a new branch.” Clicking
-it forks the session at the checkpoint's `boundary_seq` (the latest `turn/end`,
-else `context_seq`), the Host clones the checkpoint tree (`tree.json`,
-`contexts/`, an independent `shadow.git`) into the child session, restores the
-workspace from the node, pins the child's baseline, and opens the new session.
-The fork's log ends at the checkpoint, so the original multi-turn structure is
-intact and the compaction never happened there. On older hosts the card stays
-disabled and Files only remains available. After a successful `compaction/end`
-the plugin re-aligns a stale baseline and broadcasts one `change` event, so the
-panel's availability is fresh as soon as the compaction finishes.
+On **DSH 0.3.0+** (when `uiWorkspace.forkSession` and `openSession` are available),
+those checkpoints still restore **losslessly**. The Hard restore card stays enabled
+with the hint *"Restored from before a compaction — opens a new branch."* Clicking
+it:
 
-### Redo with steering
+1. Forks the session at the checkpoint's `boundary_seq` (the latest `turn/end`, or
+   `context_seq` as fallback), producing a clean log where the compaction never
+   happened.
+2. Clones the checkpoint tree (`tree.json`, `contexts/`, and an independent
+   `shadow.git`) into the child session, restores the workspace, and pins the
+   child's sync baseline.
+3. Opens the new forked session.
 
-The newest assistant message carries a Redo action. It restores the files to the
-pre-turn snapshot, removes the failed attempt from the model-visible surface, and
-re-submits the original instruction — optionally with an added constraint
-(`/cr redo use the streaming API`).
+On older hosts the Hard card stays disabled for pre-compaction nodes, while
+`fs_only` remains available. After every successful `compaction/end`, the plugin
+re-aligns any stale baseline and broadcasts a `change` event so the sidebar
+updates immediately.
 
-### Parallel trials + LLM-as-Verifier
+### Steered Redo
 
-From the composer you can run the current draft **N times in parallel** (2–4).
-Each branch runs in its own isolated trial directory and produces its own node.
+The newest assistant message includes a **Redo** action (also available via
+`/cr redo [constraint]`). It restores files to the pre-turn snapshot, removes the
+failed attempt from the model-visible surface, and re-submits your original prompt
+— optionally with an added steering constraint (for example,
+`/cr redo use the streaming API`).
 
-- The trial entry points are hidden until the session's tree is initialized —
-  parallel trials are a derived feature, and this plugin never initializes a
-  session behind your back.
-- A separate model reads every branch's reply and diff and returns per-branch
-  verdicts, a score, and a recommended winner. The comparison panel shows all
-  branches; a degraded verification is labelled **not verified**, never *failed*.
-- Adopt a branch with `✓ Adopt` in the panel or `/cr adopt <node>`: its files are
-  restored, HEAD moves to that node, a context notice is written, and the sync
-  baseline is pinned *after* the notice so the session does not immediately look
+### Parallel trials & LLM-as-Verifier
+
+From the composer, you can run your current draft **2–4 times in parallel**, each
+in its own isolated trial worktree producing its own checkpoint node:
+
+- Trial controls stay hidden until `/cr init` has been run — parallel trials build
+  on an existing tree and never initialize a session behind your back.
+- An independent verifier model reviews every branch's reply and diffs, returning
+  per-branch verdicts, a score, and a recommended winner. If verification degrades,
+  branches are labelled **not verified** — never *failed*.
+- Adopt any branch via `✓ Adopt` in the panel or `/cr adopt <node>`: files are
+  restored, `HEAD` moves to that node, a context notice is written, and the sync
+  baseline is pinned *after* the notice so the session does not immediately appear
   dirty.
 
-### Config settings centre
+### Settings panel
 
 The toolbar's **Config** button opens three tabs:
 
-1. **Language** — `Follow host (Auto)`, `English`, `简体中文`. The manual choice is
-   stored in `localStorage` under `dsh-cr-tree:lang`; `Auto` follows the DSH host
-   locale (and later host changes).
-2. **Dependencies** — shows the **effective** git path and version, and lets you
-   enter another executable. The path is executed once (`git --version`) before it
-   is stored, so a typo cannot break later snapshots; a rejected path never
-   overwrites a working one. `Restore default` clears the override.
-3. **Storage** — per-session disk usage, purge other sessions, or delete this
-   session's tree (with confirmation). The workspace and chat log are untouched.
-
-### Safe by construction
-
-- Writes go through `/cr`; the HTTP layer exposes only the routes listed below.
-- Every write route enforces `Content-Type: application/json`, an
-  `X-CR-Tree-Client: 1` header, and a same-origin `Origin`.
-- Session ids are validated before a path is built.
-- During a trial the child agent's approval requests go to the Host policy by
-  default. Setting `parallel.autoApprove: true` opts into a **heuristic text
-  check**: requests naming traversal, home/environment references, bare roots or
-  UNC paths, or absolute paths outside the trial directory are refused. This is
-  not a sandbox; the underlying `sandboxPolicy` still bounds what the Host lets
-  the child do.
+1. **Language** — `Follow host (Auto)`, `English`, or `简体中文`. Manual choices
+   persist in `localStorage` (`dsh-cr-tree:lang`); `Auto` tracks the DSH host
+   locale and live locale switches.
+2. **Dependencies** — displays the active `git` binary and version, and lets you
+   set an override. Any candidate path is verified via `git --version` before
+   saving, so a typo cannot break snapshots; `Restore default` clears the override.
+3. **Storage** — per-session disk usage, purging other sessions, or deleting the
+   current session's tree (with confirmation). Your workspace and chat log are
+   never touched.
 
 ---
 
 ## Configuration
 
-Plugin config (DSH profile row):
+Plugin configuration (in your DSH profile):
 
 ```jsonc
 {
@@ -188,106 +198,117 @@ Plugin config (DSH profile row):
   "preTurn": { "enabled": true, "keepTemps": 5, "maxMs": 8000 },
   "restore": { "autoBackup": true },
   "parallel": { "autoApprove": false },  // opt-in heuristic approval for trials
-  "extraExcludes": [],       // untracked paths that survive rollback; old snapshots still restore recorded paths
+  "extraExcludes": [],       // untracked paths preserved across rollback; paths already recorded in old snapshots still restore
   "protect": { "submodules": true }
 }
 ```
 
-User-level overrides written by the Config panel live in
+Overrides saved from the Config panel are written to
 `<data root>/user-config.json` (`{ "gitBinary": string | null }`) and take
-precedence over the plugin config. They apply **without a restart**: the runtime
-drops its cached engines when the override changes.
+precedence over the profile config. Changes apply **without restarting DSH** — the
+runtime invalidates cached engines when the override updates.
 
-Data layout:
+### Data layout
 
 ```
 <data root>/
   user-config.json
   sessions/<session-id>/
-    tree.json               the DAG document
+    tree.json               checkpoint DAG document
     contexts/<ref>.json     serialized context snapshots
     exports/<node>.md       read-only exports for fs_only
-    shadow.git/             the private snapshot repository
-    trials/<runId>/t<N>/    trial worktrees
+    shadow.git/             private snapshot repository
+    trials/<runId>/t<N>/    isolated trial worktrees
 ```
 
 ---
 
-## HTTP API
+## Security & HTTP API
 
-All routes live under `/cr-tree` on the Host's own origin.
+### Security model
 
-### Read-only
+- General mutations go through the `/cr` command; the HTTP layer exposes only the
+  explicit routes below.
+- Session IDs are validated before any filesystem path is constructed.
+- During parallel trials, child-agent approval requests defer to the Host policy by
+  default (`parallel.autoApprove: false`). Opting into `parallel.autoApprove: true`
+  enables a **heuristic text check** that rejects traversal (`..`), home/env
+  references, bare roots, UNC paths, and absolute paths outside the trial
+  directory. This is not a sandbox; the Host's `sandboxPolicy` remains the real
+  enforcement boundary.
+
+### Routes
+
+All routes are served under `/cr-tree` on the Host's own origin.
+
+#### Read-only
 
 | Route | Returns |
 | --- | --- |
-| `GET`/`HEAD /cr-tree/state?session=<id>` | tree, nodes, head, dirty state, availability, current parallel run |
-| `GET`/`HEAD /cr-tree/storage?session=<id>` | per-session storage listing (session optional) |
-| `GET`/`HEAD /cr-tree/diff?session=<id>&node=<id>&mode=…` | unified diff (workspace or parent) |
+| `GET`/`HEAD /cr-tree/state?session=<id>` | Tree, nodes, `HEAD`, dirty state, restore availability, active parallel run |
+| `GET`/`HEAD /cr-tree/storage?session=<id>` | Per-session storage listing (`session` optional) |
+| `GET`/`HEAD /cr-tree/diff?session=<id>&node=<id>&mode=…` | Unified diff (`vs_workspace` or `vs_parent`) |
 | `GET`/`HEAD /cr-tree/config` | `{ gitBinary, resolvedGit, gitVersion, gitError }` |
-| `GET /cr-tree/events?session=<id>` | server-sent events: `ready`, `change`, `open`, `ping` |
+| `GET /cr-tree/events?session=<id>` | Server-Sent Events: `ready`, `change`, `open`, `ping` |
 
-`HEAD` returns exactly the GET headers with no body.
+`HEAD` returns identical headers to `GET` with an empty body.
 
-### Write / execute
+#### Write / execute
 
 | Route | Body | Effect |
 | --- | --- | --- |
-| `POST /cr-tree/parallel` | `{ sessionId, prompt, count, autoVerify, criteria?, autoAdopt }` | start N trials (202) |
-| `POST /cr-tree/parallel/cancel` | `{ sessionId }` | cancel the running trials |
-| `POST /cr-tree/parallel/adopt` | `{ sessionId, nodeId }` | adopt one branch |
-| `POST /cr-tree/config` | `{ gitBinary: string \| null }` | validate, store and apply a git override |
-| `POST /cr-tree/branch-restore` | `{ sourceSessionId, targetSessionId, nodeId }` | clone a checkpoint tree into a forked session and restore the workspace (backing the cross-compaction Hard restore) |
+| `POST /cr-tree/parallel` | `{ sessionId, prompt, count, autoVerify, criteria?, autoAdopt }` | Launch N parallel trials (`202`) |
+| `POST /cr-tree/parallel/cancel` | `{ sessionId }` | Cancel the active trial run |
+| `POST /cr-tree/parallel/adopt` | `{ sessionId, nodeId }` | Adopt a trial branch |
+| `POST /cr-tree/config` | `{ gitBinary: string \| null }` | Validate, persist, and hot-switch the `git` override |
+| `POST /cr-tree/branch-restore` | `{ sourceSessionId, targetSessionId, nodeId }` | Clone a checkpoint tree into a forked session and restore the workspace |
 
-Every `POST` requires:
+Every `POST` route enforces:
 
-1. `Content-Type: application/json` (a charset parameter is allowed) — otherwise `415`;
-2. `X-CR-Tree-Client: 1` — otherwise `403`;
-3. when `Origin` is present, its host must equal the `Host` header — otherwise `403`.
+1. `Content-Type: application/json` (optional charset parameter) — otherwise `415`;
+2. `X-CR-Tree-Client: 1` header — otherwise `403`;
+3. Same-origin `Origin` matching `Host` whenever `Origin` is present — otherwise `403`.
 
-A cross-site page cannot send the custom header, and a same-origin request from
-the DSH page always can. No `Access-Control-Allow-*` header is ever set.
+No `Access-Control-Allow-*` headers are ever emitted.
 
-**DSH 0.3.0 and later** also require an authenticated session on every host
-route: the browser holds a signed Cookie issued by the launch token, and
-same-origin calls from the DSH page carry it automatically. A script that calls
-`/cr-tree/*` without that Cookie receives `401` before any of the checks above
-run. The plugin declares `auth: 'required'` explicitly on every route instead of
-relying on the host default.
+On **DSH 0.3.0+**, every host route also requires an authenticated session Cookie
+(issued by the launch token and sent automatically on same-origin page requests).
+Unauthenticated requests receive `401` before the checks above run. All routes in
+this plugin explicitly declare `auth: 'required'`.
 
-Error codes: `400` invalid JSON / invalid session id / invalid git binary,
-`404` unknown node, `405` wrong method (`Allow` is set), `409` a run is already
-in progress, `415` / `403` as above.
+Status codes: `400` invalid JSON / session ID / git binary, `404` unknown node,
+`405` method not allowed (`Allow` header set), `409` parallel run already active or
+target session already initialized, `415` / `403` as above.
 
 ---
 
 ## DSH v4 log compliance
 
-At idle the session log only accepts `user/message` with a `surfaceOp`; a
-`developer/message` outside an open turn and step is rejected by the v4
-relationship validator. `cr-tree` therefore:
+At idle, DSH v4 session logs only accept `user/message` events with a `surfaceOp`;
+writing a `developer/message` outside an open turn/step fails the v4 relationship
+validator. Accordingly, `dsh-cr-tree`:
 
-- writes every restore/redo replacement as `user/message` with
+- writes restore and redo replacements as `user/message` with
   `surfaceOp: { op: 'replace', startSeq, endSeq }` and `sourceEventSeqs`;
-- writes adoption notices as `user/message` with `surfaceOp: 'append'`;
+- writes trial adoption notices as `user/message` with `surfaceOp: 'append'`;
 - never synthesizes an `assistant/message`.
 
-When `DSH_INSTALL_DIR` points at a DSH installation, the test suite loads the
-host's real surface fold and v4 relationship validator to check generated logs
-(`test/session-format-v4.test.js` and `test/distilled-e2e.test.js`); without that
-variable those 10 host-dependent tests are skipped.
+When `DSH_INSTALL_DIR` points to a DSH installation, the test suite loads the
+host's real surface fold and v4 relationship validator (`test/session-format-v4.test.js`
+and `test/distilled-e2e.test.js`). Without it, those 10 host-dependent tests are
+skipped automatically.
 
 ---
 
 ## Development
 
 ```bash
-node --test                       # full suite
-node tools/check-css.mjs index.client.js   # CSS tokens / classes / duplicate selectors
-node tools/check-integrity.mjs .   # U+FFFD encoding damage + Host structure markers
+node --test                                # full test suite
+node tools/check-css.mjs index.client.js   # CSS tokens, classes, duplicate selectors
+node tools/check-integrity.mjs .           # encoding damage (U+FFFD) & host invariants
 ```
 
-Requirements: Node 20+, a working `git` on `PATH` (or configured).
+Requirements: Node 20+ and a working `git` executable on `PATH` (or configured).
 
 ---
 
