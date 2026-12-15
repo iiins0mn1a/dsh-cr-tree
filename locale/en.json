@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Checkpoint tree",
+    "description": "Snapshots the workspace and the session context together into a branching tree, and restores either one from the right sidebar.",
+    "detail": "docs/DETAIL.md"
+  }
+}

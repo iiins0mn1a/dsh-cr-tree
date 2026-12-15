@@ -1,0 +1,48 @@
+{
+  "name": "dsh-cr-tree",
+  "version": "1.7.0",
+  "type": "module",
+  "description": "Checkpoint/Restore tree for DeepSeek Harness sessions: workspace + context snapshots as a branching tree",
+  "keywords": ["deepseek-harness", "dsh-plugin", "checkpoint", "restore", "shadow-git", "parallel-trials"],
+  "license": "MIT",
+  "repository": "https://github.com/iiins0mn1a/dsh-cr-tree.git",
+  "homepage": "https://github.com/iiins0mn1a/dsh-cr-tree#readme",
+  "bugs": "https://github.com/iiins0mn1a/dsh-cr-tree/issues",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./index.client.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "index.js",
+    "index.client.js",
+    "src/*.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs/DETAIL.md",
+    "icon.svg"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "css": "node tools/check-css.mjs index.client.js",
+    "scan": "node tools/check-integrity.mjs .",
+    "pack": "pnpm pack"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-sidebar-right"]
+    }
+  }
+}

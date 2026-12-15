@@ -1,0 +1,8 @@
+# dsh-cr-tree bundle patch.
+#
+# Inserts the single Host row for this bundle. Config values users change here
+# survive upgrades because this patch is the bundle layer and the profile's own
+# cordis.patch.yml sits above it.
+- insert:
+    - id: cr-tree
+      name: 'dsh-cr-tree'

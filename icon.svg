@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Checkpoint tree">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 12v40" stroke="#8a94a6" stroke-width="3" opacity=".55"/>
+    <path d="M22 40h14" stroke="#8a94a6" stroke-width="3" opacity=".55"/>
+    <path d="M36 40v12" stroke="#8a94a6" stroke-width="3" opacity=".55"/>
+    <circle cx="22" cy="14" r="5.5" fill="#247bbf"/>
+    <circle cx="22" cy="30" r="4.5" fill="#247bbf" opacity=".82"/>
+    <circle cx="22" cy="50" r="4.5" fill="#247bbf" opacity=".82"/>
+    <circle cx="36" cy="50" r="4.5" fill="#e0a03a"/>
+    <circle cx="48" cy="30" r="4" fill="#57a75b"/>
+    <path d="M22 30h20" stroke="#8a94a6" stroke-width="3" opacity=".55"/>
+  </g>
+</svg>

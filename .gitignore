@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Packed releases
+*.tgz
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local test scratch space and shadow repositories
+.test-tmp/
+.tmp/
+coverage/
+*.log
