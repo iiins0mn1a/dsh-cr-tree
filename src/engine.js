@@ -24,7 +24,6 @@ import {
 import {
   addNode,
   baselineOf,
-  childrenOf,
   createTree,
   dirtyAgainstBaseline,
   getNode,

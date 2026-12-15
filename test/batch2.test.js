@@ -106,6 +106,18 @@ test('the diff bundle truncates with an explicit remainder note', () => {
   assert.equal(bundle.length < 900, true)
 })
 
+test('the diff bundle counts omitted files once after a truncation', () => {
+  const big = 'x'.repeat(500)
+  const bundle = composeDiffBundle([
+    { path: 'a.txt', text: big },
+    { path: 'b.txt', text: big },
+    { path: 'c.txt', text: big },
+  ], { budget: 200 })
+  assert.match(bundle, /本文件 diff 已截断/u)
+  assert.match(bundle, /另有 2 个文件的 diff 未展示/u)
+  assert.doesNotMatch(bundle, /另有 3 个文件/u)
+})
+
 // ------------------------------------------------------------- engine lock
 
 async function engineFixture(t) {

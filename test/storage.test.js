@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict'
 import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 
 import {
@@ -188,7 +188,10 @@ test('session ids cannot escape the storage root', () => {
 })
 
 test('resolving a session directory stays inside the root', () => {
-  const root = join('C:', 'data', 'cr-tree')
+  // `join('C:', ...)` is absolute on Windows but relative on POSIX, where it
+  // resolves against the cwd. Use an absolute root on every platform: the
+  // resolver's contract is to return the resolved session directory.
+  const root = resolve('/data/cr-tree')
   assert.equal(sessionStorageDir(root, 'session-a'), join(root, 'sessions', 'session-a'))
   assert.throws(() => sessionStorageDir(root, '../escape'), /not a valid session id/u)
 })

@@ -112,23 +112,29 @@ export function diffRows(text) {
  * @returns {string}
  */
 export function composeDiffBundle(files, { budget = 6000 } = {}) {
-  const parts = []
-  let used = 0
-  let omitted = 0
+  const entries = []
   for (const file of files ?? []) {
     const text = typeof file?.text === 'string' ? file.text.trim() : ''
     if (text.length === 0) continue
+    entries.push({ path: file.path, text })
+  }
+  const parts = []
+  let used = 0
+  let omitted = 0
+  for (let index = 0; index < entries.length; index += 1) {
+    const file = entries[index]
+    const text = file.text
     const header = `--- ${file.path} ---\n`
     const room = budget - used - header.length
     if (room <= 0) {
-      omitted += 1
-      continue
+      omitted = entries.length - index
+      break
     }
     if (text.length > room) {
       parts.push(`${header}${text.slice(0, room)}\n…（本文件 diff 已截断）`)
       used = budget
-      omitted += (files.length - parts.length)
-      continue
+      omitted = entries.length - index - 1
+      break
     }
     parts.push(`${header}${text}`)
     used += header.length + text.length

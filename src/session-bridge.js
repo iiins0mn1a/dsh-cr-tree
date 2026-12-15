@@ -12,10 +12,9 @@ import { randomUUID } from 'node:crypto'
 /**
  * Marker used when a restore wants a terse, still-visible note.
  *
- * The v4 validator refuses `developer/message` outside an open turn and step,
- * and a restore happens *between* turns — so the silent form has to be a
- * `user/message` too. `user/message` is the only surface type that may be
- * written at idle with `surfaceOp`; `tool/result` needs an open turn and
+ * A restore happens *between* turns. At idle the v4 validator only accepts a
+ * `user/message` carrying a `surfaceOp`: `developer/message` is rejected
+ * outside an open turn and step, `tool/result` needs an open turn, and
  * `system/message` needs the protected head.
  */
 export const RESTORE_NOTE_PREFIX = '[cr-tree]'
@@ -23,19 +22,13 @@ export const RESTORE_NOTE_PREFIX = '[cr-tree]'
 /**
  * Append the surface replacement that makes the model see an earlier context.
  *
- * Verified against the shipped v4 validator. **The role matters twice over**:
- *
- * - A `developer/message` is *not* a transcript turn for the shipped adapter
- *   (the DeepSeek adapter buffers it into `systemUpdates`).
- * - Worse, v4's replay validator rejects a `developer/message` that does not
- *   match an open turn and step, and a restore always runs at idle — writing one
- *   corrupts the session on the next load (`SessionFormatError`).
- *
- * So both forms are `user/message`: an empty-content developer node was the old
- * "silent" trick, and it is simply illegal here.
+ * Verified against the shipped v4 validator. A restore always runs at idle, so
+ * the replacement event is a `user/message` with `surfaceOp` and
+ * `sourceEventSeqs`; writing a `developer/message` here would corrupt the
+ * session on the next load (`SessionFormatError`).
  *
  * @param {any} session
- *  * @param {{ startSeq: number, endSeq: number, sourceEventSeqs: number[] }} plan
+ * @param {{ startSeq: number, endSeq: number, sourceEventSeqs: number[] }} plan
  * @param {string} text the note written into the transcript
  */
 export function appendSurfaceReplacement(session, plan, text) {
@@ -90,9 +83,3 @@ export function injectNotice(agent, text) {
     content: [{ type: 'text', text }],
   })
 }
-
-/**
- * Append a user-visible notice without restating any earlier content.
- * @param {any} session
- * @param {string} text
- */

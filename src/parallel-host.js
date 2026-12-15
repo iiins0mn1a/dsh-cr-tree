@@ -332,10 +332,6 @@ export function createParallelHost({ ctx, engineFor, sessionFor, publish, approv
         } catch {
           // a logger that throws must not mask the trial failure
         }
-        try {
-        } catch {
-          // console is best effort too
-        }
       },
     }
 
@@ -454,8 +450,14 @@ export function createParallelHost({ ctx, engineFor, sessionFor, publish, approv
       throw error
     }
     const engine = await engineFor(sessionId, session)
-
-
+    // Parallel trials are a derived view over an existing checkpoint tree:
+    // refuse before reserving the session or returning 202.
+    const status = await engine.status()
+    if (status?.initialized !== true) {
+      const error = new Error('Checkpoint tree is not initialized for this session')
+      error.code = 'CR_NOT_INITIALIZED'
+      throw error
+    }
     busy.add(sessionId)
     const runId = `run-${randomUUID().slice(0, 8)}`
     const promise = start({ ...params, runId }, { session, engine })

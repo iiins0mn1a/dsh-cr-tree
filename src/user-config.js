@@ -8,7 +8,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { readJson, writeJsonAtomic } from './dirs.js'
 
@@ -75,6 +75,12 @@ export function verifyGitBinary(candidate) {
   }
   if (/[\r\n\0]/u.test(candidate)) return Promise.reject(refuse(candidate, 'the git path'))
   const binary = candidate.trim()
+  const name = basename(binary).toLowerCase()
+  if (name !== 'git' && name !== 'git.exe') {
+    const failure = new Error(`cr-tree: "${binary}" is not a git executable (expected git or git.exe)`)
+    failure.code = 'CR_INVALID_GIT_BINARY'
+    return Promise.reject(failure)
+  }
   return new Promise((resolve, reject) => {
     execFile(
       binary,

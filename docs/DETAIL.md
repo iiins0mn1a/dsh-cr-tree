@@ -27,10 +27,10 @@ one node per checkpoint, and restores either half — or both — from the right
     "n_…": {
       "node_id": "n_…",
       "parent_id": "n_… | null",
-      "fs_ref": "refs/cr-tree/<node>",   // pinned commit in the shadow repo
+      "fs_ref": "refs/cr/<node>",        // pinned commit in the shadow repo
       "context_ref": "c_<sha256>",
       "timestamp": 1730000000000,
-      "trigger": "init|manual|auto|pre_turn_temp|pre_parallel|parallel_trial",
+      "trigger": "init|manual|timer|auto_backup|pre_turn_temp|pre_parallel|parallel_trial",
       "label": "… | null",
       "summary": "… | null",
       "context_seq": 42,
@@ -75,15 +75,20 @@ snapshot **content** with `takenAt` removed, so identical contexts dedupe.
 `src/snapshot.js` wraps git:
 
 - `ensureRepository()` creates `<data>/sessions/<id>/shadow.git` with
-  `core.worktree` pointed at the session workspace and `core.bare=false`.
-- Every command gets a private `GIT_INDEX_FILE` under `shadow.git/cr-index-*`, so a
-  capture never fights a checkout.
+  `core.bare=false`; the work tree is supplied per call through `GIT_WORK_TREE`.
+- Normal captures use the shadow repository's index under the per-session lock,
+  clearing a stale `index.lock` first; parallel trials use a private
+  `GIT_INDEX_FILE` per trial so they never fight a capture.
 - `info/exclude` is generated from `BUILTIN_EXCLUDES` + user `extraExcludes`; the
   generator re-normalizes every pattern and rejects `\r`, `\n` and `\0`.
+  `extraExcludes` protects untracked paths from cleanup; a path already recorded
+  in an older snapshot is still restored from that snapshot. When the data root
+  lives inside the workspace, `selfPatterns()` also excludes the shadow
+  repository, `tree.json`, and `contexts/`.
 - `.gitmodules` paths are sanitized: absolute paths, `..` segments and anything that
   resolves outside the workspace are ignored, so a hostile submodule entry can never
   redirect a probe outside the tree.
-- `capture()` returns `{ treeSha, stat }`; `pin(treeSha, ref, message)` keeps the tree
+- `capture()` returns `{ treeSha, files }`; `pin(treeSha, nodeId, message)` keeps the tree
   reachable; `diffTrees` / `diffFileText` produce the panel's diffs.
 
 ## Surface rollback (DSH v4)
@@ -144,9 +149,11 @@ parallel-approval.js  answers child approval requests inside the trial directory
   `setup`** (`presets.mount(agentCtx, id)`); without that mount it would only see
   root-scoped tools.
 - The trial directory is registered as an extra writable root on the child session.
-- `parallel.autoApprove: false` turns the automatic answerer into a pass-through.
-  Traversal (`..`), home-directory and environment-variable references are rejected;
-  the containment check resolves symlinks first.
+- `parallel.autoApprove` defaults to `false`: every child approval request goes to
+  the Host policy unless the operator explicitly opts in. With `true`, the gate is
+  a heuristic text check (not a sandbox): traversal (`..`), home/env references,
+  bare roots `/`, UNC paths, and absolute paths outside the trial directory are
+  refused; the containment check resolves symlinks first.
 - The verifier sees **every** changed file's diff, bundled under a character budget
   with per-file headers and an explicit "N files not shown" note. `winnerIndex: -1`
   is honoured: no winner is inferred from scores, so `autoAdopt` cannot adopt a
@@ -161,10 +168,12 @@ Read-only: `state`, `storage`, `diff`, `config`, `events` (SSE). Write:
 `POST parallel`, `parallel/cancel`, `parallel/adopt`, `config`, `branch-restore`.
 
 Every POST passes `postAllowed(req, res)`: JSON content type (else `415`), the
-`X-CR-Tree-Client: 1` header (else `403`), and a same-origin `Origin` (else `403`).
-`GET`/`HEAD` share one handler per path so `HEAD` returns the GET headers with an
-empty body. Session ids are validated with `assertSessionId` before any path is
-built; an invalid one is a flat `400`, never a `500`.
+`X-CR-Tree-Client: 1` header (else `403`), and a same-origin `Origin` when one is
+present (else `403`). `GET`/`HEAD` share one handler per path so `HEAD` returns the
+GET headers with an empty body (`/events` accepts only `GET`/`HEAD`). Every `405`
+response carries an `Allow` header. Session ids are validated with
+`assertSessionId` before any path is built; an invalid one is a flat `400`, never
+a `500`.
 
 Each route is registered with an explicit `auth: 'required'`. DSH 0.3.0 turned
 route admission into an authenticated check by default (a signed session Cookie),
@@ -200,7 +209,9 @@ Priority for the git executable: **user override** (`user-config.json`) →
 clears the resolved-binary cache and drops every cached engine, so the change is
 effective for the current session without a restart. `POST /cr-tree/config` validates
 a candidate by executing it (`git --version`, 5 s timeout, `shell: false`) before
-writing the file atomically; a rejected value never overwrites a working one.
+writing the file atomically, and resets the cached git probe; the candidate's
+basename must be `git` or `git.exe` (case-insensitive), and a rejected value never
+overwrites a working one.
 
 ## Testing map
 
@@ -213,3 +224,7 @@ writing the file atomically; a rejected value never overwrites a working one.
 | `security`, `config-api` | injection, traversal, approvals, user config |
 | `i18n`, `style`, `chat-actions` | dictionary invariants, CSS audit, slot predicates |
 | `compaction-branch` | cross-compaction availability, forked branch restore, `compaction/end` sync |
+| `plugin-command` | the real `/cr` command handler (including `/cr log`) |
+
+The host-dependent v4 tests load the real DSH surface fold and validator when
+`DSH_INSTALL_DIR` is set; without it those 10 tests are skipped.

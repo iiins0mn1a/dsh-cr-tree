@@ -22,12 +22,15 @@
 ## 安装
 
 ```bash
-# 从打包产物安装
+# Web（及 CLI profile）——从打包产物安装
 npm pack            # 生成 dsh-cr-tree-<version>.tgz
-dsh plugin --profile desktop add ./dsh-cr-tree-1.6.0.tgz
+dsh plugin --profile web add ./dsh-cr-tree-1.7.0.tgz
 
 # 或直接从目录链接（开发用）
-dsh plugin --profile desktop add .
+dsh plugin --profile web add .
+
+# Desktop：通过插件页（Add plugin）或 Desktop 内置 CLI 安装；
+# 独立 npm CLI 会拒绝保留的 `--profile desktop`。
 ```
 
 安装后重启 DSH。本插件是一个 bundle：注册 `/cr` 命令、一个右侧边栏标签类型，以及下表列出的客户端插槽。
@@ -37,6 +40,7 @@ dsh plugin --profile desktop add .
 | 插槽 | 用途 |
 | --- | --- |
 | `sidebar.right.pane.tab` | 检查点面板 |
+| `sidebar.right.pane.tab.title` | 实时本地化的标签标题 |
 | `conversation.session.header.actions` | 头部按钮（同时监听"打开面板"事件） |
 | `conversation.chat.assistant-actions` | 最新回答下方的 Redo |
 | `conversation.input.left` | 并行试错总开关 |
@@ -66,13 +70,14 @@ dsh plugin --profile desktop add .
 
 ### 显式检查点
 
-在你执行 `/cr init` 之前不会记录任何内容。之后检查点来自三处：手动 `save`、30 分钟空闲定时（可配置），
+在你执行 `/cr init` 之前不会记录任何内容。之后检查点来自三处：手动 `save`、固定 30 分钟周期定时（可配置），
 以及每轮开始时自动打的轮前快照。轮前快照是临时的、会被裁剪；`pin` 可以把它提升为正式检查点。
 
 ### Shadow Git 隔离
 
 快照使用插件数据目录下的**私有仓库**（`git --git-dir=<data>/sessions/<session>/shadow.git --work-tree=…`）。
-你项目自己的 `.git`、索引与引用既不会被读取用于快照，也不会被写入。每次操作使用独立的索引文件，避免锁竞争。
+你项目自己的 `.git`、索引与引用既不会被读取用于快照，也不会被写入。快照在会话锁内使用影子仓库的索引
+（先清理陈旧的 `index.lock`）；并行试错则为每个 trial 使用独立的 `GIT_INDEX_FILE`，不会与普通快照互相争抢。
 
 ### 三种恢复模式
 
@@ -82,7 +87,8 @@ dsh plugin --profile desktop add .
 | `fs_only` | 恢复 | 保留；用一条提示把模型指向导出的上下文文件 |
 | `distilled` | 恢复 | 保留，并在下一步注入一段简短的蒸馏提示 |
 
-所有恢复 / 保存 / 重做都以**符合 v4 规范**的 `user/message` + `surfaceOp` 写入（见下节）。
+`hard`、`distilled` 与 redo 都以**符合 v4 规范**的 `user/message` + `surfaceOp` 写入（见下节）；
+`/cr save` 只写检查点数据，`fs_only` 不写会话事件——它只导出上下文文件并在 inbox 排队一条提示。
 
 ### 跨压缩边界还原
 
@@ -125,8 +131,9 @@ fork 的日志止于该检查点，因此原始多轮结构完整、压缩从未
 - 所有写入都通过 `/cr` 命令；HTTP 层只暴露下文列出的路由。
 - 每个写路由都强制 `Content-Type: application/json`、`X-CR-Tree-Client: 1` 请求头与同源 `Origin`。
 - 会话 ID 在拼路径前首先校验，拒绝 `..`、路径分隔符与控制字符。
-- 试错期间子 Agent 的审批请求只在其试错目录内自动放行（可用 `parallel.autoApprove: false` 完全关闭）；
-  底层仍受宿主 `sandboxPolicy` 约束。
+- 试错期间子 Agent 的审批请求默认交给宿主策略处理。显式设置 `parallel.autoApprove: true` 才启用
+  **启发式文本检查**：请求中出现路径穿越、`~`/环境变量引用、裸根路径或 UNC 路径，或试错目录之外的
+  绝对路径时会被拒绝。这不是沙箱；底层仍受宿主 `sandboxPolicy` 约束。
 
 ---
 
@@ -141,8 +148,8 @@ fork 的日志止于该检查点，因此原始多轮结构完整、压缩从未
   "autoSave": { "enabled": true, "intervalMinutes": 30 },
   "preTurn": { "enabled": true, "keepTemps": 5, "maxMs": 8000 },
   "restore": { "autoBackup": true },
-  "parallel": { "autoApprove": true },
-  "extraExcludes": [],       // 每次回滚都必须保留的路径
+  "parallel": { "autoApprove": false },  // 显式开启的 trial 启发式审批
+  "extraExcludes": [],       // 回滚时保留的未追踪路径；旧快照中已记录的路径仍会还原
   "protect": { "submodules": true }
 }
 ```
@@ -178,7 +185,7 @@ fork 的日志止于该检查点，因此原始多轮结构完整、压缩从未
 | `GET`/`HEAD /cr-tree/storage?session=<id>` | 各会话存储列表（session 可选） |
 | `GET`/`HEAD /cr-tree/diff?session=<id>&node=<id>&mode=…` | unified diff（对比工作区或父节点） |
 | `GET`/`HEAD /cr-tree/config` | `{ gitBinary, resolvedGit, gitVersion, gitError }` |
-| `GET /cr-tree/events?session=<id>` | SSE：`change`、`open`、`ping` |
+| `GET /cr-tree/events?session=<id>` | SSE：`ready`、`change`、`open`、`ping` |
 
 `HEAD` 返回与 GET 完全一致的响应头，但没有响应体。
 
@@ -221,15 +228,17 @@ fork 的日志止于该检查点，因此原始多轮结构完整、压缩从未
 - 采纳通知写成 `user/message` + `surfaceOp: 'append'`；
 - 从不伪造 `assistant/message`。
 
-测试套件会用宿主真实的 v4 校验器校验生成的日志（`test/session-format-v4.test.js`）。
+当 `DSH_INSTALL_DIR` 指向一个 DSH 安装时，测试套件会加载宿主真实的 surface fold 与 v4 关系校验器来校验
+生成的日志（`test/session-format-v4.test.js`、`test/distilled-e2e.test.js`）；没有该变量时这 10 条
+依赖宿主的测试会自动跳过。
 
 ---
 
 ## 开发
 
 ```bash
-node --test test/*.test.js     # 全量测试
-node tools/check-css.mjs       # CSS token / 类名 / 重复选择器审计
+node --test                       # 全量测试
+node tools/check-css.mjs index.client.js   # CSS token / 类名 / 重复选择器审计
 node tools/check-integrity.mjs .   # U+FFFD 乱码与宿主结构标记检查
 ```
 

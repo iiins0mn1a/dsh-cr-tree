@@ -117,9 +117,9 @@ export function isLinearTarget(tree, id) {
 /**
  * Lowest common ancestor of two nodes, by node id.
  *
- * the retention policy
- * replacement range is `(LCA, current tail]`, so the longest surviving prefix
- * stays intact and only the divergent suffix is replaced by the summary.
+ * Used for cross-branch distilled restores: the replacement range is
+ * `(LCA, current tail]`, so the longest surviving prefix stays intact and only
+ * the divergent suffix is replaced by the summary.
  *
  * @param {object} tree
  * @param {string} leftId
@@ -335,9 +335,3 @@ export function referencedRefs(tree) {
   }
   return { fs, context }
 }
-
-/**
- * Every node whose context reference is reachable from the tree.
- * @param {object} tree
- * @returns {Set<string>}
- */

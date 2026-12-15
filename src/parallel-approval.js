@@ -20,8 +20,17 @@
 import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path'
 import { realpathSync } from 'node:fs'
 
-/** Path-looking tokens in free text. */
-const PATH_TOKEN = /(?:[A-Za-z]:[\\/]|\/)[^\s"'`;,()]+/gu
+/**
+ * Path-looking tokens in free text.
+ *
+ * Covers UNC paths, Windows drive paths, POSIX absolute paths and a bare `/`.
+ * Spaces are kept inside a token until a shell/JSON delimiter, so a path under
+ * a directory with spaces is not silently truncated into a different path.
+ */
+const PATH_TOKEN = /(?:\\\\|\/\/|[A-Za-z]:[\\/]|\/)[^\n\r"'`;,()&|]+/gu
+const UNC_PREFIX = /^(?:\\\\|\/\/)/u
+const DRIVE_PREFIX = /^[A-Za-z]:[\\/]/u
+const BARE_ROOT = /(?:^|[\s"'`=:(])\/(?=$|[\s"'`;,)&|])/u
 
 /**
  * A `..` segment, in any separator style and at any token boundary.
@@ -67,9 +76,25 @@ export function pathsInRequest(req) {
   }
   const out = new Set()
   for (const text of texts) {
-    for (const match of text.matchAll(PATH_TOKEN)) out.add(match[0])
+    for (const match of text.matchAll(PATH_TOKEN)) {
+      const token = match[0].trim()
+      if (token.length > 0) out.add(token)
+    }
+    if (BARE_ROOT.test(text)) out.add('/')
   }
   return [...out]
+}
+
+/**
+ * Whether a token names an absolute path on any supported platform.
+ *
+ * A Windows drive or UNC token is still an escape attempt when it appears on
+ * POSIX (and a POSIX root token on Windows): the heuristic is intentionally
+ * cross-platform, not only native to the running Host.
+ * @param {string} path
+ */
+function isAbsolutePathToken(path) {
+  return isAbsolute(path) || DRIVE_PREFIX.test(path) || UNC_PREFIX.test(path)
 }
 
 /**
@@ -78,7 +103,7 @@ export function pathsInRequest(req) {
  * These expand to locations outside the trial directory, and the request payload
  * carries text only — so a mention is treated as an escape attempt.
  */
-const HOME_REFERENCE = /(?:^|[\s"'`=:(])~(?:[\\/]|$)|(?:^|[^A-Za-z0-9_])\$(?:\{HOME\}|HOME\b)|%(?:USERPROFILE|HOMEPATH)%|\$USERPROFILE\b/iu
+const HOME_REFERENCE = /(?:^|[\s"'`=:(])~(?:[\\/]|$)|(?:\$env:[A-Za-z_][A-Za-z0-9_]*|\$\{env:[^}]+\}|\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*))|%[A-Za-z_][A-Za-z0-9_]*%/iu
 
 /**
  * Whether any human-readable field names a home directory or an env expansion.
@@ -149,11 +174,11 @@ export function isInside(root, candidate) {
 
 /**
  * @param {object} [options]
- * @param {boolean} [options.autoApprove] when false, every request is passed back
- *   to the host's own policy (the operator chose manual approval)
+ * @param {boolean} [options.autoApprove] explicit opt-in; when false (the
+ *   default), every request is passed back to the host's own policy
  * @param {(entry: object) => void} [options.onDecision] diagnostics hook
  */
-export function createTrialApprovals({ onDecision, autoApprove = true } = {}) {
+export function createTrialApprovals({ onDecision, autoApprove = false } = {}) {
   /** @type {Map<string, { trialDir: string, parentSessionId: string, runId: string }>} */
   const active = new Map()
 
@@ -194,7 +219,14 @@ export function createTrialApprovals({ onDecision, autoApprove = true } = {}) {
       onDecision?.({ childSessionId: id, toolName: req?.toolName, outcome: 'rejected', outside: ['home'] })
       return 'rejected'
     }
-    const outside = pathsInRequest(req).filter(path => isAbsolute(path) && !isInside(entry.trialDir, path))
+    const outside = pathsInRequest(req).filter((path) => {
+      if (UNC_PREFIX.test(path)) return true
+      if (!isAbsolutePathToken(path)) return false
+      // A drive path cannot be checked against a POSIX trial directory (and
+      // vice versa), so treat it as outside rather than silently allowing it.
+      if (DRIVE_PREFIX.test(path) && process.platform !== 'win32') return true
+      return !isInside(entry.trialDir, path)
+    })
     const outcome = outside.length > 0 ? 'rejected' : 'allowed-once'
     onDecision?.({ childSessionId: id, toolName: req?.toolName, outcome, outside })
     return outcome

@@ -126,3 +126,34 @@ test('a slow model is abandoned at the timeout', async () => {
   assert.equal(result.degraded, true)
   assert.equal(Date.now() - started < 5000, true)
 })
+
+test('a late rejection after the timeout is not unhandled', async () => {
+  const unhandled = []
+  const onUnhandled = reason => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const result = await summarize({
+      llm: {
+        stream(options) {
+          return {
+            async *[Symbol.asyncIterator]() {
+              await new Promise((_, reject) => {
+                options.signal.addEventListener('abort', () => reject(new Error('late abort')), { once: true })
+              })
+            },
+          }
+        },
+      },
+      selection: SELECTION,
+      system: 's',
+      prompt: 'p',
+      timeoutMs: 20,
+    })
+    assert.equal(result.degraded, true)
+    assert.match(result.reason, /timed out/u)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.deepEqual(unhandled, [], 'the aborted stream rejection is handled')
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
+})

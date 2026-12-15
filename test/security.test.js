@@ -79,7 +79,7 @@ test('sessionPaths rejects traversal and control characters', () => {
 
 test('home-directory and environment references are refused', () => {
   const trialDir = join(tmpdir(), 'cr-home-scope')
-  const approvals = createTrialApprovals()
+  const approvals = createTrialApprovals({ autoApprove: true })
   approvals.register('child-home', { trialDir, parentSessionId: 'p', runId: 'r' })
 
   const attempts = [
@@ -99,6 +99,40 @@ test('home-directory and environment references are refused', () => {
   assert.equal(hasHomeReference({ reason: 'write ./x' }), false, 'a plain relative path is not a home reference')
 })
 
+test('bare roots, UNC paths, more env vars and spaced paths are checked', () => {
+  const trialDir = join(tmpdir(), 'cr-trial-scope')
+  const spacedTrial = join(tmpdir(), 'cr trial scope')
+  const approvals = createTrialApprovals({ autoApprove: true })
+  approvals.register('child-hard', { trialDir, parentSessionId: 'p', runId: 'r' })
+  approvals.register('child-spaced', { trialDir: spacedTrial, parentSessionId: 'p', runId: 'r' })
+
+  const attempts = [
+    'run rm -rf /',
+    'ls /',
+    'cat \\\\server\\share\\evil.txt',
+    'type %APPDATA%\\x',
+    'echo $APPDATA',
+    'write /tmp/outside dir/file.txt',
+    'write C:\\Other Dir\\file.txt',
+  ]
+  for (const reason of attempts) {
+    assert.equal(
+      approvals.decide({ agent: { id: 'child-hard' }, toolName: 'bash', reason }),
+      'rejected',
+      reason,
+    )
+  }
+  assert.equal(
+    approvals.decide({
+      agent: { id: 'child-spaced' },
+      toolName: 'write',
+      reason: `write ${join(spacedTrial, 'a b.txt')}`,
+    }),
+    'allowed-once',
+    'a path with spaces that stays inside the trial is still allowed',
+  )
+})
+
 test('a symlink that leaves the trial directory is refused', async (t) => {
   const root = await scratch(t, 'cr-symlink-')
   const trialDir = join(root, 'trial')
@@ -116,7 +150,7 @@ test('a symlink that leaves the trial directory is refused', async (t) => {
   // Resolving through the link must land outside the trial.
   assert.equal(isInside(trialDir, join(trialDir, 'escape', 'file.txt')), false)
 
-  const approvals = createTrialApprovals()
+  const approvals = createTrialApprovals({ autoApprove: true })
   approvals.register('child-link', { trialDir, parentSessionId: 'p', runId: 'r' })
   assert.equal(
     approvals.decide({ agent: { id: 'child-link' }, toolName: 'write', reason: `write ${join(trialDir, 'escape', 'x')}` }),
@@ -137,13 +171,22 @@ test('autoApprove:false defers every trial request to the host policy', () => {
   assert.equal(approvals.decide({ agent: { id: 'child-manual' }, toolName: 'write', reason: `write ${join(trialDir, 'a')}` }), null)
   assert.equal(approvals.decide({ agent: { id: 'child-manual' }, toolName: 'bash', reason: 'rm -rf ~' }), null)
   assert.equal(decisions.every(entry => entry.outcome === 'passthrough'), true)
+
+  const defaults = createTrialApprovals()
+  defaults.register('child-default', { trialDir, parentSessionId: 'p', runId: 'r' })
+  assert.equal(
+    defaults.decide({ agent: { id: 'child-default' }, toolName: 'write', reason: `write ${join(trialDir, 'a')}` }),
+    null,
+    'auto-approval is opt-in',
+  )
 })
 
 // ------------------------------------------------------------------ config
 
-test('parallel.autoApprove defaults to true and can be turned off', () => {
-  assert.equal(DEFAULT_CONFIG.parallel.autoApprove, true)
-  assert.equal(normalizeConfig({}).parallel.autoApprove, true)
+test('parallel.autoApprove defaults to false and can be explicitly enabled', () => {
+  assert.equal(DEFAULT_CONFIG.parallel.autoApprove, false)
+  assert.equal(normalizeConfig({}).parallel.autoApprove, false)
+  assert.equal(normalizeConfig({ parallel: { autoApprove: true } }).parallel.autoApprove, true)
   assert.equal(normalizeConfig({ parallel: { autoApprove: false } }).parallel.autoApprove, false)
-  assert.equal(normalizeConfig({ parallel: { autoApprove: 'nope' } }).parallel.autoApprove, true)
+  assert.equal(normalizeConfig({ parallel: { autoApprove: 'nope' } }).parallel.autoApprove, false)
 })

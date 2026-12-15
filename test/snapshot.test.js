@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 
 import { createGitSnapshot } from '../src/snapshot.js'
+import { runGit } from '../src/git-exec.js'
 import { gitForTest, scratch, TEST_ROOT } from './helpers.js'
 
 /** @type {string} */
@@ -144,6 +145,29 @@ test('a non-git workspace is snapshotted without inventing a repository', async 
 
     assert.equal(await readFile(join(plainWork, 'index.txt'), 'utf8'), 'hello\n')
     assert.deepEqual(await readdir(plainWork), ['index.txt'])
+  } finally {
+    await plain.cleanup()
+  }
+})
+
+test('session data inside the workspace stays out of captures', async () => {
+  const plain = await scratch('snapshot-inside')
+  try {
+    const work = join(plain.dir, 'ws')
+    const sessionDir = join(work, 'cr-tree', 'sessions', 'sess')
+    const gitDir = join(sessionDir, 'shadow.git')
+    await mkdir(join(sessionDir, 'contexts'), { recursive: true })
+    await writeFile(join(work, 'a.txt'), 'a\n', 'utf8')
+    await writeFile(join(sessionDir, 'tree.json'), '{"x":1}\n', 'utf8')
+    await writeFile(join(sessionDir, 'contexts', 'c.json'), 'ctx\n', 'utf8')
+
+    const inside = createGitSnapshot({ binary, gitDir, workTree: work })
+    await inside.ensureRepository()
+    const capture = await inside.capture()
+    const listing = await runGit(binary, inside.location, ['ls-tree', '-r', '--name-only', capture.treeSha])
+    const files = listing.split('\n').filter(Boolean)
+
+    assert.deepEqual(files, ['a.txt'])
   } finally {
     await plain.cleanup()
   }

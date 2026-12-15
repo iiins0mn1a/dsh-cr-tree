@@ -231,7 +231,7 @@ test('the approval answerer passes non-trial sessions through', async () => {
 })
 
 test('the approval answerer allows an in-scope trial path and refuses escapes', () => {
-  const approvals = createTrialApprovals()
+  const approvals = createTrialApprovals({ autoApprove: true })
   const trialDir = join(tmpdir(), 'cr-trial-scope')
   approvals.register('child-1', { trialDir, parentSessionId: 'parent', runId: 'run-1' })
 
@@ -260,7 +260,7 @@ test('path helpers normalize before comparing', () => {
 
 test('a case-different path inside the trial is still allowed', () => {
   const trialDir = join(tmpdir(), 'Cr-Trial-Case')
-  const approvals = createTrialApprovals()
+  const approvals = createTrialApprovals({ autoApprove: true })
   approvals.register('child-case', { trialDir, parentSessionId: 'parent', runId: 'run-case' })
   const flipped = process.platform === 'win32' ? trialDir.toUpperCase() : trialDir
   assert.equal(
@@ -653,6 +653,46 @@ test('an uninitialized tree is refused with 400, not a silent 202', async () => 
   http.dispose()
 })
 
+test('POST /parallel refuses an uninitialized tree through the real launch preflight', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cr-int-uninit-'))
+  t.after(async () => { await rm(root, { recursive: true, force: true }) })
+  const workspace = join(root, 'ws')
+  await mkdir(workspace, { recursive: true })
+  const backend = createGitSnapshot({ binary: BINARY, gitDir: join(root, 'shadow.git'), workTree: workspace })
+  const engine = createEngine({
+    rootDir: join(root, 'data'),
+    sessionId: 'sess',
+    workspace,
+    backend,
+    config: normalizeConfig({}),
+  })
+  const host = createParallelHost({
+    ctx: {
+      get: () => null,
+      logger: { info() {}, warn() {} },
+      sessions: { get: () => undefined },
+      agents: { get: () => undefined },
+    },
+    approvals: { register() {}, release() {} },
+    engineFor: async () => engine,
+    sessionFor: () => recordingSession(),
+    publish: () => {},
+    extraExcludes: [],
+  })
+  const { server, http } = surfaceWith(host)
+  const res = fakeResponse()
+  await server.routes.get('/cr-tree/parallel').handler(
+    fakeRequest('POST', '/cr-tree/parallel', { sessionId: 'sess', prompt: 'p', count: 2 }),
+    res,
+  )
+  assert.equal(res.out.status, 400)
+  const body = JSON.parse(res.out.body)
+  assert.equal(body.code, 'CR_NOT_INITIALIZED')
+  assert.match(body.error, /not initialized/u)
+  assert.equal(host.readRun('sess'), null, 'the refused launch records no run snapshot')
+  http.dispose()
+})
+
 test('a failed launch is recorded as a failed run, never swallowed', async () => {
   // The host records the failure itself; this pins the shape the banner reads.
   const failing = {
@@ -782,7 +822,7 @@ test('cancel and adopt answer 200', async () => {  const { server, http } = surf
 })
 
 test('a parent-directory segment in the request text is refused', () => {
-  const approvals = createTrialApprovals()
+  const approvals = createTrialApprovals({ autoApprove: true })
   const trialDir = join(tmpdir(), 'cr-trial-traversal')
   approvals.register('child-2', { trialDir, parentSessionId: 'parent', runId: 'run-2' })
 

@@ -15,7 +15,7 @@
 
 import { execFile } from 'node:child_process'
 import { stat, unlink, writeFile } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 
 import { ensureDir } from './dirs.js'
 import { composeExcludes, normalizeExcludes, renderExcludeFile } from './excludes.js'
@@ -76,15 +76,24 @@ export function createGitSnapshot({ binary, gitDir, workTree, extraExcludes = []
   }
 
   /**
-   * The shadow repository itself, when the data root lives inside the workspace.
-   * Without this the next capture would swallow its own object database.
+   * The plugin's own files when the data root lives inside the workspace: its
+   * shadow repository, the session tree document, and context snapshots. Without
+   * these the next capture would swallow its own object database or metadata.
    * @returns {string[]}
    */
   function selfPatterns() {
-    const shadow = relative(workTree, gitDir)
-    if (shadow.length === 0 || shadow.startsWith('..') || isAbsolute(shadow)) return []
-    // gitignore patterns are always POSIX, whatever the host separator is.
-    return [`/${shadow.split(sep).join('/')}`]
+    const patterns = []
+    const add = (absolute) => {
+      const rel = relative(workTree, absolute)
+      if (rel.length === 0 || rel.startsWith('..') || isAbsolute(rel)) return
+      // gitignore patterns are always POSIX, whatever the host separator is.
+      patterns.push(`/${rel.split(sep).join('/')}`)
+    }
+    add(gitDir)
+    const sessionDir = dirname(gitDir)
+    add(join(sessionDir, 'tree.json'))
+    add(join(sessionDir, 'contexts'))
+    return patterns
   }
 
   /**

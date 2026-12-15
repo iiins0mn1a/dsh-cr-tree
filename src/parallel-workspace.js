@@ -151,10 +151,3 @@ export async function sweepTrials(paths) {
     // ignore: the next start retries
   }
 }
-
-/**
- * Remove one trial directory and drop its metadata.
- * @param {{ dir: string }} paths
- * @param {string} runId
- * @param {number} index
- */

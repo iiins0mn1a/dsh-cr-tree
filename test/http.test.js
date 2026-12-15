@@ -193,6 +193,20 @@ test('the state route refuses a non-GET method', async () => {
   req.method = 'POST'
   await route.handler(req, res)
   assert.equal(res.status, 405)
+  assert.equal(res.headers.allow, 'GET, HEAD')
+  surface.dispose()
+})
+
+test('the events route refuses non-GET methods with a 405 and Allow', async () => {
+  const { server, surface } = build()
+  const route = server.routes.get('exact:/cr-tree/events')
+  const res = fakeResponse()
+  const req = fakeRequest('/cr-tree/events?session=s1')
+  req.method = 'POST'
+  await route.handler(req, res)
+  assert.equal(res.status, 405)
+  assert.equal(res.headers.allow, 'GET, HEAD')
+  assert.equal(surface.subscriberCount('s1'), 0)
   surface.dispose()
 })
 

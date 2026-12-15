@@ -59,8 +59,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     autoBackup: true,
   }),
   parallel: Object.freeze({
-    /** Automatically answer trial-child approval requests inside their trialDir. */
-    autoApprove: true,
+    /** Explicit opt-in: automatically answer trial-child approval requests. */
+    autoApprove: false,
   }),
   /** Paths that must survive every rollback. */
   extraExcludes: Object.freeze([]),
@@ -121,4 +121,3 @@ export function normalizeConfig(raw) {
     },
   }
 }
-

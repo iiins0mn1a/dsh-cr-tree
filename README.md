@@ -26,12 +26,15 @@ records both in the same node, so a restore is one action instead of two guesses
 ## Install
 
 ```bash
-# from a packed release
+# Web (and CLI-backed profiles) — from a packed release
 npm pack            # produces dsh-cr-tree-<version>.tgz
-dsh plugin --profile desktop add ./dsh-cr-tree-1.6.0.tgz
+dsh plugin --profile web add ./dsh-cr-tree-1.7.0.tgz
 
 # or from this directory (development link)
-dsh plugin --profile desktop add .
+dsh plugin --profile web add .
+
+# Desktop: install through the Plugins page (Add plugin) or the Desktop-bundled
+# CLI. The standalone npm CLI rejects `--profile desktop` (reserved for Desktop).
 ```
 
 Restart DSH after installing. The plugin is a bundle: it registers a
@@ -42,6 +45,7 @@ Restart DSH after installing. The plugin is a bundle: it registers a
 | Slot | Purpose |
 | --- | --- |
 | `sidebar.right.pane.tab` | the checkpoint panel |
+| `sidebar.right.pane.tab.title` | live-localized tab title |
 | `conversation.session.header.actions` | header button (also listens for "open") |
 | `conversation.chat.assistant-actions` | Redo entry under the newest answer |
 | `conversation.input.left` | parallel-trial master switch |
@@ -72,7 +76,7 @@ Full command list: `/cr` with no arguments prints the built-in usage.
 ### Explicit checkpoints
 
 Nothing is recorded until you run `/cr init`. After that, checkpoints come from
-three places: manual `save`, a 30-minute idle timer (configurable), and a
+three places: manual `save`, a fixed 30-minute interval timer (configurable), and a
 pre-turn snapshot taken when a new turn starts. Pre-turn snapshots are temporary
 and pruned; `pin` promotes one into a real checkpoint.
 
@@ -81,8 +85,10 @@ and pruned; `pin` promotes one into a real checkpoint.
 Snapshots are taken with a **private repository** under the plugin's data
 directory (`git --git-dir=<data>/sessions/<session>/shadow.git --work-tree=…`).
 Your project's `.git`, its index, and its refs are never read for the snapshot
-and never written. A snapshot is a tree hash plus pinned commit objects, and a
-shared git index file lock is avoided by giving each operation its own index.
+and never written. A snapshot is a tree hash plus pinned commit objects. Normal
+captures use the shadow repository's index under the per-session lock (stale
+locks are cleared first); parallel trials use a private `GIT_INDEX_FILE` per
+trial so they never fight a capture.
 
 ### Three restore modes
 
@@ -92,8 +98,10 @@ shared git index file lock is avoided by giving each operation its own index.
 | `fs_only` | restored | kept; a note points the model at an exported context file |
 | `distilled` | restored | kept, plus a short hindsight note injected into the next step |
 
-Every restore/save/redo is written as a **v4-legal** `user/message` with a
-`surfaceOp` (see [DSH v4 log compliance](#dsh-v4-log-compliance)).
+`hard`, `distilled`, and redo write a **v4-legal** `user/message` with a
+`surfaceOp` (see [DSH v4 log compliance](#dsh-v4-log-compliance)); `/cr save`
+only writes checkpoint data, and `fs_only` leaves the session log untouched (it
+exports the context to a file and queues an inbox note).
 
 ### Restoring across a compaction
 
@@ -159,10 +167,12 @@ The toolbar's **Config** button opens three tabs:
 - Every write route enforces `Content-Type: application/json`, an
   `X-CR-Tree-Client: 1` header, and a same-origin `Origin`.
 - Session ids are validated before a path is built.
-- During a trial the child agent's approval requests are auto-answered only
-  inside its trial directory (and can be switched off entirely with
-  `parallel.autoApprove: false`); the underlying
-  `sandboxPolicy` still bounds what the Host lets the child do.
+- During a trial the child agent's approval requests go to the Host policy by
+  default. Setting `parallel.autoApprove: true` opts into a **heuristic text
+  check**: requests naming traversal, home/environment references, bare roots or
+  UNC paths, or absolute paths outside the trial directory are refused. This is
+  not a sandbox; the underlying `sandboxPolicy` still bounds what the Host lets
+  the child do.
 
 ---
 
@@ -177,8 +187,8 @@ Plugin config (DSH profile row):
   "autoSave": { "enabled": true, "intervalMinutes": 30 },
   "preTurn": { "enabled": true, "keepTemps": 5, "maxMs": 8000 },
   "restore": { "autoBackup": true },
-  "parallel": { "autoApprove": true },
-  "extraExcludes": [],       // paths that survive every restore
+  "parallel": { "autoApprove": false },  // opt-in heuristic approval for trials
+  "extraExcludes": [],       // untracked paths that survive rollback; old snapshots still restore recorded paths
   "protect": { "submodules": true }
 }
 ```
@@ -215,7 +225,7 @@ All routes live under `/cr-tree` on the Host's own origin.
 | `GET`/`HEAD /cr-tree/storage?session=<id>` | per-session storage listing (session optional) |
 | `GET`/`HEAD /cr-tree/diff?session=<id>&node=<id>&mode=…` | unified diff (workspace or parent) |
 | `GET`/`HEAD /cr-tree/config` | `{ gitBinary, resolvedGit, gitVersion, gitError }` |
-| `GET /cr-tree/events?session=<id>` | server-sent events: `change`, `open`, `ping` |
+| `GET /cr-tree/events?session=<id>` | server-sent events: `ready`, `change`, `open`, `ping` |
 
 `HEAD` returns exactly the GET headers with no body.
 
@@ -262,16 +272,18 @@ relationship validator. `cr-tree` therefore:
 - writes adoption notices as `user/message` with `surfaceOp: 'append'`;
 - never synthesizes an `assistant/message`.
 
-The test suite runs the shipped v4 validator over generated logs
-(`test/session-format-v4.test.js`).
+When `DSH_INSTALL_DIR` points at a DSH installation, the test suite loads the
+host's real surface fold and v4 relationship validator to check generated logs
+(`test/session-format-v4.test.js` and `test/distilled-e2e.test.js`); without that
+variable those 10 host-dependent tests are skipped.
 
 ---
 
 ## Development
 
 ```bash
-node --test test/*.test.js     # full suite
-node tools/check-css.mjs       # CSS tokens / classes / duplicate selectors
+node --test                       # full suite
+node tools/check-css.mjs index.client.js   # CSS tokens / classes / duplicate selectors
 node tools/check-integrity.mjs .   # U+FFFD encoding damage + Host structure markers
 ```
 

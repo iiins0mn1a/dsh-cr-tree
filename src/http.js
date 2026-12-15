@@ -18,13 +18,17 @@ import { assertSessionId } from './dirs.js'
 
 const HEARTBEAT_MS = 25_000
 
-/** @param {import('node:http').ServerResponse} res */
-function sendJson(res, status, body) {
+/**
+ * @param {import('node:http').ServerResponse} res
+ * @param {Record<string, string>} [extraHeaders]
+ */
+function sendJson(res, status, body, extraHeaders = {}) {
   const payload = JSON.stringify(body)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(payload),
     'cache-control': 'no-store',
+    ...extraHeaders,
   })
   // A HEAD request gets the exact GET headers (including content-length) and no
   // body, as the HTTP specification requires.
@@ -142,7 +146,7 @@ export function createHttpSurface({ server, readState, readStorage, readDiff, re
       auth: 'required',
       handler: async (req, res) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
-          sendJson(res, 405, { error: 'method not allowed' })
+          sendJson(res, 405, { error: 'method not allowed' }, { allow: 'GET, HEAD' })
           return
         }
         const sessionId = sessionOr(req, res)
@@ -171,6 +175,10 @@ export function createHttpSurface({ server, readState, readStorage, readDiff, re
       path: `${prefix}/events`,
       auth: 'required',
       handler: (req, res) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          sendJson(res, 405, { error: 'method not allowed' }, { allow: 'GET, HEAD' })
+          return
+        }
         const sessionId = sessionOr(req, res)
         if (sessionId.ok !== true) return
         if (sessionId.id === null) {
@@ -222,7 +230,7 @@ export function createHttpSurface({ server, readState, readStorage, readDiff, re
         auth: 'required',
         handler: async (req, res) => {
           if (req.method !== 'GET' && req.method !== 'HEAD') {
-            sendJson(res, 405, { error: 'method not allowed' })
+            sendJson(res, 405, { error: 'method not allowed' }, { allow: 'GET, HEAD' })
             return
           }
           const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -256,7 +264,7 @@ export function createHttpSurface({ server, readState, readStorage, readDiff, re
         auth: 'required',
         handler: async (req, res) => {
           if (req.method !== 'GET' && req.method !== 'HEAD') {
-            sendJson(res, 405, { error: 'method not allowed' })
+            sendJson(res, 405, { error: 'method not allowed' }, { allow: 'GET, HEAD' })
             return
           }
           // `?session=` is optional here; it only marks which row is current.
@@ -461,9 +469,10 @@ export function createHttpSurface({ server, readState, readStorage, readDiff, re
       path: `${prefix}/config`,
       auth: 'required',
       handler: async (req, res) => {
+        const allow = typeof writeConfig === 'function' ? 'GET, HEAD, POST' : 'GET, HEAD'
         if (req.method === 'POST') {
           if (typeof writeConfig !== 'function') {
-            sendJson(res, 405, { error: 'method not allowed' })
+            sendJson(res, 405, { error: 'method not allowed' }, { allow })
             return
           }
           if (postAllowed(req, res) !== true) return
@@ -487,7 +496,7 @@ export function createHttpSurface({ server, readState, readStorage, readDiff, re
           return
         }
         if (req.method !== 'GET' && req.method !== 'HEAD') {
-          sendJson(res, 405, { error: 'method not allowed' })
+          sendJson(res, 405, { error: 'method not allowed' }, { allow })
           return
         }
         try {

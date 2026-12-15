@@ -19,7 +19,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: node --check index.js index.client.js
       - name: Unit tests
         run: node --test
       - name: CSS audit
-        run: node --test test/style.test.js
+        run: npm run css
+      - name: Integrity scan
+        run: npm run scan

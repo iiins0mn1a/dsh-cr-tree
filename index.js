@@ -1,8 +1,9 @@
 /**
  * dsh-cr-tree — Host half.
  *
- * this release, timer autosave, per-turn snapshots, and the
- * three restore modes (`hard`, `fs_only`, `distilled`) plus `redo`.
+ * Registers the `/cr` command, the HTTP surface, checkpoints and the three
+ * restore modes (`hard`, `fs_only`, `distilled`), redo, parallel trials, timer
+ * autosave, and pre-turn snapshots.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -12,7 +13,7 @@ import { join } from 'node:path'
 import { normalizeConfig } from './src/config.js'
 import { Config } from './src/config-schema.js'
 import { parseCrInput, USAGE } from './src/command-parse.js'
-import { contextSeqOf, renderMarkdown, snapshotContext } from './src/context.js'
+import { renderMarkdown, snapshotContext } from './src/context.js'
 import {
   buildInsightPrompt,
   composeDistilledMessage,
@@ -21,7 +22,7 @@ import {
   normalizeInsights,
   transcript,
 } from './src/distill.js'
-import { ensureDir, readJson, sessionPaths, writeJsonAtomic } from './src/dirs.js'
+import { ensureDir, readJson, sessionPaths } from './src/dirs.js'
 import { diffRows } from './src/diff.js'
 import { createHttpSurface } from './src/http.js'
 import { branchRestore } from './src/branch-restore.js'
@@ -40,7 +41,7 @@ import {
 } from './src/session-bridge.js'
 import { describeRefusal, planDistilledShadow, planLinearShadow, restoreAvailability } from './src/surface-plan.js'
 import { listStorage, purgeStorage } from './src/storage.js'
-import { isAncestor, lowestCommonAncestor, permanentAncestorId, pinTemp } from './src/tree.js'
+import { isAncestor, lowestCommonAncestor, permanentAncestorId } from './src/tree.js'
 
 export const name = 'cr-tree'
 export { Config, parseCrInput }
@@ -52,7 +53,7 @@ function stamp(timestamp) {
 
 function nodeLine(node, head) {
   const marker = node.node_id === head ? '*' : ' '
-  return `${marker} ${node.node_id}  ${stamp(node.timestamp)}  ${node.trigger.padEnd(13)}${label}`
+  return `${marker} ${node.node_id}  ${stamp(node.timestamp)}  ${node.trigger.padEnd(13)}${node.label ?? ''}`
 }
 
 /**
@@ -133,11 +134,13 @@ async function writeConfigState(body) {
     // Clearing the override: forget it, re-resolve the default, persist.
     await writeUserConfig(runtime.dataRoot, { gitBinary: null })
     runtime.setGitOverride(null)
+    gitProbe = null
     return readConfigState()
   }
   const checked = await verifyGitBinary(candidate)
   await writeUserConfig(runtime.dataRoot, { gitBinary: checked.binary })
   runtime.setGitOverride(checked.binary)
+  gitProbe = null
   ctx.logger?.info?.(`cr-tree: git override set to ${checked.binary} (${checked.version}) at ${userConfigPath(runtime.dataRoot)}`)
   return readConfigState()
 }
@@ -150,8 +153,8 @@ async function writeConfigState(body) {
   /**
    * The HTTP surface, created when (and only when) the browser carrier exists.
    *
-   * `ctx.get('webServer')` at apply time is a one-shot probe: in DSH the current DSH release
-   * this plugin can activate before the web server service is provided, the probe
+   * `ctx.get('webServer')` at apply time is a one-shot probe: this plugin can
+   * activate before the web server service is provided, the probe
    * returns undefined, and every route stays unregistered for the process
    * lifetime — the panel then fetches a 404 with an empty body. `ctx.inject`
    * re-runs when the service appears (and again if it is replaced), which is the

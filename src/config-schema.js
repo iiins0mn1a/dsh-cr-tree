@@ -42,13 +42,13 @@ function buildSchema(Schema) {
     dataDir: Schema.string()
       .description('Absolute data root. Empty means <DSH_HOME>/cr-tree.'),
     gitBinary: Schema.string()
-      .description('Absolute path of git.exe. Empty probes PATH and the standard install locations.'),
+      .description('Path of a git executable (git or git.exe). Empty probes PATH and the standard install locations.'),
     autoSave: Schema.object({
-      enabled: Schema.boolean().default(true).description('Checkpoint on a timer while the session is idle.'),
+      enabled: Schema.boolean().default(true).description('Checkpoint on a fixed interval timer.'),
       intervalMinutes: Schema.natural().default(30).description('Minutes between timer checkpoints.'),
     }),
     preTurn: Schema.object({
-      enabled: Schema.boolean().default(true).description('Snapshot before each new turn .'),
+      enabled: Schema.boolean().default(true).description('Snapshot before each new turn.'),
       keepTemps: Schema.natural().default(5).description('How many unpinned pre-turn snapshots to keep.'),
       maxMs: Schema.natural().default(8000).description('Time budget for the pre-turn snapshot.'),
     }),
@@ -57,11 +57,11 @@ function buildSchema(Schema) {
         .description('Save unsaved work as an auto_backup node before any restore.'),
     }),
     parallel: Schema.object({
-      autoApprove: Schema.boolean().default(true)
-        .description('Answer parallel-trial approval requests inside the trial directory automatically. Disable to defer every request to the Host policy.'),
+      autoApprove: Schema.boolean().default(false)
+        .description('Explicit opt-in: answer parallel-trial approval requests using a heuristic text check for paths outside the trial directory. When off, every request goes to the Host policy.'),
     }),
     extraExcludes: Schema.array(Schema.string())
-      .description('Paths that must survive every rollback, written into the shadow repository info/exclude (for example dist/, build/results/, artifacts/).'),
+      .description('Untracked paths that must survive every rollback, written into the shadow repository info/exclude (for example dist/, build/results/, artifacts/). Paths already recorded in an older snapshot are still restored from that snapshot.'),
     protect: Schema.object({
       submodules: Schema.boolean().default(true)
         .description('Detect nested git roots, report them on each node, and keep them out of clean -fd.'),

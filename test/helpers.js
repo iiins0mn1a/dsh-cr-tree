@@ -4,13 +4,14 @@
  */
 
 import { mkdtemp, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { probeGit } from '../src/runtime.js'
 import { gitBinaryCandidates } from '../src/config.js'
 
 /** Test scratch space lives inside the workspace so the file sandbox allows it. */
-export const TEST_ROOT = join(import.meta.dirname, '..', '.test-tmp')
+export const TEST_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '.test-tmp')
 
 /**
  * @param {string} name

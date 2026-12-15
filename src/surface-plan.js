@@ -1,29 +1,24 @@
 /**
- * The `surfaceOp` boundary rules, as verified against DSH the current DSH release
- * (`@deepseek-ai/dsh-session/src/surface.ts`).
+ * The `surfaceOp` boundary rules this plugin relies on for DSH v4 sessions.
  *
  * VERIFIED FACTS the rules below encode:
  *
- * 1. A replacement is **one event**, not a message array.
- *    `SurfaceOp` is `{ op: 'replace'; startSeq: SessionSeq; endSeq: SessionSeq }`
- *    and the replacer is the event carrying that op — a single
- *    `developer/message`. There is no way to re-materialize N historic messages
- *    in one append (no multi-message surface op exists).
- * 2. `startSeq` and `endSeq` must be **current surface nodes**:
- *    `replacementRange()` looks them up with `nodes.indexOf(...)` and throws
- *    `"not found in surface"` otherwise (`surface.ts:414-434`).
+ * 1. A replacement is **one event**, not a message array: the event carries
+ *    `surfaceOp` `{ op: 'replace'; startSeq; endSeq }`. There is no way to
+ *    re-materialize N historic messages in one append.
+ * 2. `startSeq` and `endSeq` must be **current surface nodes**; a range whose
+ *    endpoints are not on the surface cannot be named.
  * 3. `sourceEventSeqs` must list **every** shadowed node, be non-empty and
- *    duplicate-free (`surface.ts:340-364`).
+ *    duplicate-free.
  * 4. A replacement may not cover surface node 0 when that node is the
- *    `system/message` prompt (`assertSystemHeadRewrite`, `surface.ts:491-504`).
- * 5. An **empty** `developer/message` projects to no message at all
- *    (`deriveEventMessage`, `surface.ts:135-143`), which is what makes a silent
- *    restore possible.
+ *    `system/message` prompt.
+ * 5. At idle the replacement event must be a `user/message` with a `surfaceOp`;
+ *    the old empty `developer/message` shape is rejected by the v4 validator.
  *
  * CONSEQUENCES, and the rule this plugin lands on:
  *
  * - **Linear ancestor restore** (`keepSeq` is still on the current surface):
- *   shadow everything after it and replace with one empty `developer/message`.
+ *   shadow everything after it and replace with one `user/message` note.
  *   The model sees exactly the target context, bit for bit — full `hard`.
  *
  * - **Cross-branch jump** (target already shadowed by an earlier restore, e.g.
@@ -31,7 +26,7 @@
  *   nodes are no longer current, so no `startSeq` can name them and `hard` is
  *   impossible. We refuse to fake it. The target is still reachable as
  *   files (`fs_only`), and `distilled` can rebuild a clean context by collapsing
- *   the whole current tail into one summary `developer/message`.
+ *   the whole current tail into one summary `user/message`.
  */
 
 /**
@@ -47,7 +42,7 @@
  */
 
 /**
- * Plan the silent (empty `developer/message`) replacement for a linear restore.
+ * Plan the replacement for a linear restore.
  *
  * `plan: null` means the target is already the tail of the surface: nothing has
  * to be shadowed and the append can be skipped entirely.
@@ -147,9 +142,9 @@ export function restoreAvailability(surfaceNodes, keepSeq, boundarySeq = null) {
  *   - the target node's context rebuilt from its snapshot, and
  *   - the hindsight insights harvested from the branch being left behind.
  *
- * plan is only accepted when the tail is one uninterrupted attempt; see the
- * and the injected content. Callers must resolve the anchor with
- * `lowestCommonAncestor()` in `tree.js` and pass the LCA's `context_seq` here.
+ * The plan is only accepted when the tail is one uninterrupted attempt. Callers
+ * must resolve the anchor with `lowestCommonAncestor()` in `tree.js` and pass
+ * the LCA's `context_seq` here.
  *
  * @param {readonly number[]} surfaceNodes
  * @param {number | null | undefined} anchorSeq context boundary of the LCA

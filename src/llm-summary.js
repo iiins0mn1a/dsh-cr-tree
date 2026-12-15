@@ -1,14 +1,13 @@
 /**
  * The one-shot model call behind `distilled`.
  *
- * Verified against DSH the current DSH release `@deepseek-ai/dsh-llm`:
+ * The options and chunk shapes match the current DSH `@deepseek-ai/dsh-llm`
+ * service contract:
  *   - `ctx.llm.stream(options)` accepts a complete `GenerateOptions` and
- *     dispatches it; it does not require `prepareCall()` (`src/index.ts:1185`).
+ *     dispatches it; it does not require `prepareCall()`.
  *   - `GenerateOptions` needs `provider` + `model` + `messages`, with optional
- *     `system`, `maxTokens`, `signal`, `sessionId`, `purpose`
- *     (`src/types.ts:564-606`).
+ *     `system`, `maxTokens`, `signal`, `sessionId`, `purpose`.
  *   - chunks are `text-delta { text }` and a terminal `finish { reason }`
- *     (`src/types.ts:496-508`).
  *   - the session model is `agent.model.current()`, a `ModelSelection`.
  *
  * The whole call is best-effort: any failure, timeout, missing selection, or
@@ -37,8 +36,20 @@ export async function summarize({ llm, selection, system, prompt, sessionId, tim
   }
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  timer.unref?.()
+  let timer
+  let timedOut = false
+  // Keep the timer ref'd: while a provider stalls, this deadline is the only
+  // pending handle that can wake the event loop. An unref'd deadline lets the
+  // process (and `node:test`) drain before the timeout can fire, reporting the
+  // call as cancelled instead of degraded. It is cleared as soon as the stream
+  // settles, so a successful call never holds the process open.
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+      resolve()
+    }, timeoutMs)
+  })
 
   let text = ''
   let failure = null
@@ -54,22 +65,32 @@ export async function summarize({ llm, selection, system, prompt, sessionId, tim
       signal: controller.signal,
       ...(sessionId === undefined ? {} : { sessionId }),
     }
-    for await (const chunk of llm.stream(options)) {
-      if (chunk === null || typeof chunk !== 'object') continue
-      if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
-        text += chunk.text
-        if (text.length > 8000) break
-      } else if (chunk.type === 'finish') {
-        const kind = chunk.reason?.kind
-        if (kind === 'error' || kind === 'aborted') failure = `model finished with ${kind}`
+    const consume = (async () => {
+      for await (const chunk of llm.stream(options)) {
+        if (timedOut) break
+        if (chunk === null || typeof chunk !== 'object') continue
+        if (chunk.type === 'text-delta' && typeof chunk.text === 'string') {
+          text += chunk.text
+          if (text.length > 8000) break
+        } else if (chunk.type === 'finish') {
+          const kind = chunk.reason?.kind
+          if (kind === 'error' || kind === 'aborted') failure = `model finished with ${kind}`
+        }
       }
-    }
+    })()
+    // The deadline may win the race while an abort-triggered rejection is still
+    // on its way; attach a handler so that late rejection is never unhandled.
+    consume.catch(() => {})
+    // Aborting is advisory for a provider. Racing the deadline guarantees that
+    // a stalled implementation which ignores `signal` cannot block a restore.
+    await Promise.race([consume, deadline])
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error)
   } finally {
     clearTimeout(timer)
   }
 
+  if (timedOut) failure = `the model timed out after ${timeoutMs} ms`
   if (failure !== null && text.trim().length === 0) {
     return { text: null, degraded: true, reason: failure }
   }

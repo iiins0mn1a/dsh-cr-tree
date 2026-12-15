@@ -166,6 +166,14 @@ test('verifyGitBinary accepts a real git and rejects nonsense', async () => {
   })
 })
 
+test('verifyGitBinary rejects an executable whose basename is not git', async () => {
+  await assert.rejects(verifyGitBinary(process.execPath), (error) => {
+    assert.equal(error.code, 'CR_INVALID_GIT_BINARY')
+    assert.match(error.message, /not a git executable/u)
+    return true
+  })
+})
+
 test('the user config round-trips and clears atomically', async t => {
   const root = await mkdtemp(join(tmpdir(), 'cr-usercfg-'))
   t.after(() => rm(root, { recursive: true, force: true }))

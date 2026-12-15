@@ -3,6 +3,44 @@
 All notable changes to `dsh-cr-tree` are recorded here. The plugin ships as a
 DSH bundle; versions follow SemVer.
 
+## Unreleased
+
+### Security
+
+- `parallel.autoApprove` now defaults to `false`; the automatic trial-approval
+  answerer is an explicit opt-in and is documented as a heuristic text check,
+  not a sandbox. The check now also refuses bare roots (`/`), UNC paths,
+  additional environment-variable forms (`%APPDATA%`, `$VAR`, `$env:VAR`), and
+  paths containing spaces that fall outside the trial directory.
+- `verifyGitBinary()` rejects any candidate whose basename is not `git` or
+  `git.exe` (case-insensitive) before executing it.
+- `/cr-tree/events` only accepts `GET`/`HEAD`, and every `405` response carries
+  an `Allow` header.
+
+### Fixed
+
+- `/cr log` no longer throws a `ReferenceError`: `nodeLine()` reads `node.label`.
+- Switching the git override from the Config panel now resets the cached git
+  probe, so the new executable is reflected in session state immediately.
+- Parallel `/parallel` launches refuse an uninitialized checkpoint tree with
+  `CR_NOT_INITIALIZED` before returning `202`.
+- A stalled model stream rejecting after the timeout no longer risks an
+  unhandled rejection.
+- `composeDiffBundle()` no longer double-counts omitted files after truncation.
+- When the data root is inside the workspace, captures exclude the session's
+  `tree.json` and `contexts/` in addition to `shadow.git`.
+
+### Changed
+
+- Documentation, CI, and source hygiene: install examples use `1.7.0` and
+  `--profile web` with Desktop guidance; `check-css` uses its required argument;
+  docs describe `extraExcludes`, private trial indexes, fixed-interval timer
+  checkpoints, and host-dependent v4 test skipping accurately; stale comments,
+  dangling JSDoc, an empty catch block, and unused imports were removed.
+- CI now syntax-checks both entry points, runs the CSS audit and integrity scan,
+  and no longer duplicates the style test step. Test helpers use
+  `dirname(fileURLToPath(import.meta.url))` for Node 20.0+ compatibility.
+
 ## 1.7.0
 
 ### Added

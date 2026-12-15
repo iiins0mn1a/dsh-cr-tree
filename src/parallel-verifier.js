@@ -9,8 +9,6 @@
  *      expensive artifact and the verdict is only advice.
  */
 
-import { createHash } from 'node:crypto'
-
 /** Fallback criteria when the caller supplies none. */
 export const DEFAULT_CRITERIA = '1. 需求完成度：是否完整实现了用户的任务\n2. 代码正确性与副作用最小化：是否引入回归、无关改动或残留文件'
 
